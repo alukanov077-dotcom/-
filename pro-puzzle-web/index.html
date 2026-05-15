@@ -1,0 +1,210 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Pro Puzzle</title>
+  <style>
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      min-height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      background: #f8f9fc;
+      font-family: Arial, sans-serif;
+    }
+    canvas { display: block; border-radius: 8px; box-shadow: 0 4px 24px rgba(0,0,0,.08); }
+  </style>
+</head>
+<body>
+  <canvas id="game" width="420" height="720"></canvas>
+  <script>
+    const canvas = document.getElementById('game');
+    const ctx = canvas.getContext('2d');
+
+    const WIDTH = 420, HEIGHT = 720;
+    const GRID_W = 10, GRID_H = 20, CELL = 32;
+    const BOARD_X = 40, BOARD_Y = 40;
+    const FPS = 60;
+
+    const BG = '#f8f9fc', GRID = '#dce0e6', TEXT = '#282c34';
+    const COLORS = [
+      '#ff6384', '#36a2eb', '#ffce56', '#4bc0c0',
+      '#9966ff', '#ff9f40', '#64dc78'
+    ];
+
+    const SHAPES = [
+      [[1,1,1,1]],
+      [[1,1],[1,1]],
+      [[0,1,0],[1,1,1]],
+      [[1,0,0],[1,1,1]],
+      [[0,0,1],[1,1,1]],
+      [[1,1,0],[0,1,1]],
+      [[0,1,1],[1,1,0]]
+    ];
+
+    let board = Array.from({length: GRID_H}, () => Array(GRID_W).fill(0));
+    let dropTimer = 0, dropSpeed = 500, score = 0, gameOver = false;
+    let lastTime = 0;
+
+    class Piece {
+      constructor() {
+        this.shape = SHAPES[Math.floor(Math.random() * SHAPES.length)].map(r => [...r]);
+        this.color = COLORS[Math.floor(Math.random() * COLORS.length)];
+        this.x = Math.floor(GRID_W / 2 - this.shape[0].length / 2);
+        this.y = 0;
+      }
+      rotate() {
+        this.shape = this.shape[0].map((_, i) =>
+          this.shape.map(row => row[i]).reverse()
+        );
+      }
+    }
+
+    let currentPiece = new Piece();
+
+    function validMove(piece, dx = 0, dy = 0) {
+      for (let y = 0; y < piece.shape.length; y++) {
+        for (let x = 0; x < piece.shape[y].length; x++) {
+          if (!piece.shape[y][x]) continue;
+          const nx = piece.x + x + dx, ny = piece.y + y + dy;
+          if (nx < 0 || nx >= GRID_W || ny >= GRID_H) return false;
+          if (ny >= 0 && board[ny][nx]) return false;
+        }
+      }
+      return true;
+    }
+
+    function lockPiece(piece) {
+      for (let y = 0; y < piece.shape.length; y++) {
+        for (let x = 0; x < piece.shape[y].length; x++) {
+          if (piece.shape[y][x]) board[piece.y + y][piece.x + x] = piece.color;
+        }
+      }
+      clearLines();
+      score += 10;
+    }
+
+    function clearLines() {
+      const newBoard = [];
+      let cleared = 0;
+      for (const row of board) {
+        if (!row.includes(0)) cleared++;
+        else newBoard.push(row);
+      }
+      while (newBoard.length < GRID_H) newBoard.unshift(Array(GRID_W).fill(0));
+      board = newBoard;
+      score += cleared * 100;
+    }
+
+    function spawnPiece() {
+      currentPiece = new Piece();
+      if (!validMove(currentPiece)) gameOver = true;
+    }
+
+    function restart() {
+      board = Array.from({length: GRID_H}, () => Array(GRID_W).fill(0));
+      currentPiece = new Piece();
+      score = 0;
+      gameOver = false;
+      dropTimer = 0;
+    }
+
+    function roundRect(x, y, w, h, r, fill) {
+      ctx.beginPath();
+      ctx.roundRect(x, y, w, h, r);
+      ctx.fillStyle = fill;
+      ctx.fill();
+    }
+
+    function drawBoard() {
+      for (let y = 0; y < GRID_H; y++) {
+        for (let x = 0; x < GRID_W; x++) {
+          const px = BOARD_X + x * CELL, py = BOARD_Y + y * CELL;
+          ctx.strokeStyle = GRID;
+          ctx.strokeRect(px, py, CELL, CELL);
+          if (board[y][x]) roundRect(px + 1, py + 1, CELL - 2, CELL - 2, 6, board[y][x]);
+        }
+      }
+    }
+
+    function drawPiece(piece) {
+      for (let y = 0; y < piece.shape.length; y++) {
+        for (let x = 0; x < piece.shape[y].length; x++) {
+          if (!piece.shape[y][x]) continue;
+          const px = BOARD_X + (piece.x + x) * CELL;
+          const py = BOARD_Y + (piece.y + y) * CELL;
+          roundRect(px + 1, py + 1, CELL - 2, CELL - 2, 8, piece.color);
+        }
+      }
+    }
+
+    function drawUI() {
+      ctx.fillStyle = TEXT;
+      ctx.font = 'bold 36px Arial';
+      ctx.fillText('PRO PUZZLE', 40, 36);
+      ctx.font = '22px Arial';
+      const sx = BOARD_X + GRID_W * CELL + 20;
+      ctx.fillText(`Score: ${score}`, sx, 140);
+      const controls = ['Controls:', '← → Move', '↑ Rotate', '↓ Faster', 'R Restart'];
+      controls.forEach((line, i) => ctx.fillText(line, sx, 220 + i * 32));
+    }
+
+    function drawGameOver() {
+      ctx.fillStyle = 'rgba(255,255,255,0.7)';
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      ctx.fillStyle = TEXT;
+      ctx.font = 'bold 36px Arial';
+      ctx.fillText('GAME OVER', 100, 320);
+      ctx.font = '22px Arial';
+      ctx.fillText('Press R to Restart', 110, 370);
+    }
+
+    function update(dt) {
+      if (gameOver) return;
+      dropTimer += dt;
+      if (dropTimer > dropSpeed) {
+        if (validMove(currentPiece, 0, 1)) currentPiece.y++;
+        else { lockPiece(currentPiece); spawnPiece(); }
+        dropTimer = 0;
+      }
+    }
+
+    function draw() {
+      ctx.fillStyle = BG;
+      ctx.fillRect(0, 0, WIDTH, HEIGHT);
+      drawBoard();
+      drawPiece(currentPiece);
+      drawUI();
+      if (gameOver) drawGameOver();
+    }
+
+    function loop(ts) {
+      const dt = lastTime ? ts - lastTime : 0;
+      lastTime = ts;
+      update(dt);
+      draw();
+      requestAnimationFrame(loop);
+    }
+
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'r' || e.key === 'R' || e.key === 'к' || e.key === 'К') {
+        restart();
+        return;
+      }
+      if (gameOver) return;
+      if (e.key === 'ArrowLeft' && validMove(currentPiece, -1, 0)) currentPiece.x--;
+      if (e.key === 'ArrowRight' && validMove(currentPiece, 1, 0)) currentPiece.x++;
+      if (e.key === 'ArrowDown' && validMove(currentPiece, 0, 1)) currentPiece.y++;
+      if (e.key === 'ArrowUp') {
+        const old = currentPiece.shape.map(r => [...r]);
+        currentPiece.rotate();
+        if (!validMove(currentPiece)) currentPiece.shape = old;
+      }
+    });
+
+    requestAnimationFrame(loop);
+  </script>
+</body>
+</html>
